@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bàn phím QWERTY gõ Telex</title>
+<style>
+:root{
+  --bg:#f1f3ef; --panel:#ffffff; --key:#ffffff; --key-line:#c5cac2; --fn:#e2e6df;
+  --ink:#1c2420; --muted:#667068; --accent:#1d6b58; --accent-ink:#ffffff; --r:8px;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#141815; --panel:#1d231f; --key:#29302b; --key-line:#3a443d; --fn:#222924;
+        --ink:#e7ece8; --muted:#97a29a; --accent:#5cc2a5; --accent-ink:#0d1a14;}
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  padding:1rem;display:flex;justify-content:center}
+main{width:100%;max-width:760px}
+h1{font-size:1.15rem;font-weight:600;margin:0 0 .75rem}
+textarea{width:100%;height:9rem;resize:vertical;padding:.8rem 1rem;font:inherit;font-size:1.25rem;line-height:1.5;
+  background:var(--panel);color:var(--ink);border:1px solid var(--key-line);border-radius:var(--r)}
+textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bar{display:flex;gap:.5rem;margin:.6rem 0 1rem;align-items:center}
+.bar span{flex:1;color:var(--muted);font-size:.9rem}
+.tool{font:inherit;font-size:.9rem;padding:.35rem .8rem;border-radius:var(--r);border:1px solid var(--key-line);
+  background:var(--panel);color:var(--ink);cursor:pointer}
+#kb{background:var(--panel);border:1px solid var(--key-line);border-radius:var(--r);padding:.5rem;
+  display:flex;flex-direction:column;gap:.4rem;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.row{display:flex;gap:.4rem}
+.row.pad{padding:0 4.5%}
+.key{flex:1;min-width:0;height:3.2rem;font:inherit;font-size:1.2rem;color:var(--ink);background:var(--key);
+  border:1px solid var(--key-line);border-radius:var(--r);cursor:pointer;padding:0}
+.key:active{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.key:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.fn{background:var(--fn);font-size:1rem}
+.shift,.back{flex:1.5}
+.vn{flex:1.4;font-weight:600}
+.enter{flex:1.6}
+.space{flex:5}
+.key.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.key.caps{text-decoration:underline}
+.help{margin-top:1rem;color:var(--muted);font-size:.9rem}
+.help p{margin:.2rem 0}
+.help b{color:var(--ink);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <h1>Bàn phím QWERTY gõ tiếng Việt (Telex)</h1>
+  <textarea id="out" inputmode="none" placeholder="Bấm phím ảo bên dưới hoặc gõ bằng bàn phím máy tính, ví dụ: Vieetj Nam" spellcheck="false"></textarea>
+  <div class="bar">
+    <span id="status"></span>
+    <button class="tool" id="copy" type="button">Sao chép</button>
+    <button class="tool" id="clear" type="button">Xóa hết</button>
+  </div>
+  <div id="kb" aria-label="Bàn phím ảo"></div>
+  <div class="help">
+    <p><b>Chữ:</b> aa → â · aw → ă · ee → ê · oo → ô · ow → ơ · uw → ư · dd → đ</p>
+    <p><b>Dấu:</b> s sắc · f huyền · r hỏi · x ngã · j nặng · z xóa dấu</p>
+    <p>Gõ lặp lại phím dấu để hủy (ví dụ ass → as). Nút VN/EN bật tắt bộ gõ.</p>
+  </div>
+</main>
+
+<script>
+(() => {
+  const ta = document.getElementById('out');
+  const V = 'aeiouy';
+  // m: c = mũ (â ê ô), b = trăng (ă), h = râu (ơ ư), s = gạch (đ)
+  const MAP = {
+    a:{'':'a', c:'â', b:'ă'}, e:{'':'e', c:'ê'}, o:{'':'o', c:'ô', h:'ơ'},
+    u:{'':'u', h:'ư'}, i:{'':'i'}, y:{'':'y'}, d:{'':'d', s:'đ'}
+  };
+  const TONES = ['', '\u0301', '\u0300', '\u0309', '\u0303', '\u0323'];
+  const TK = {s:1, f:2, r:3, x:4, j:5};
+  const SHIFT_NUM = {'1':'!','2':'@','3':'#','4':'$','5':'%','6':'^','7':'&','8':'*','9':'(','0':')'};
+
+  let vn = true, shift = 0, W, start, prevLen;
+  const reset = () => { W = {L:[], tone:0, locked:false}; start = -1; prevLen = 0; };
+  reset();
+
+  const isV = l => V.includes(l.b);
+  const glyph = l => {
+    const c = (MAP[l.b] && MAP[l.b][l.m]) || l.b;
+    return l.u ? c.toUpperCase() : c;
+  };
+
+  // Vị trí đặt dấu thanh (kiểu cũ: hòa, thủy)
+  function tonePos(L) {
+    let idx = [];
+    L.forEach((l, i) => { if (isV(l)) idx.push(i); });
+    if (L.length > 1 && L[0].b === 'q' && L[1].b === 'u') idx = idx.filter(i => i !== 1);
+    else if (L.length > 2 && L[0].b === 'g' && L[1].b === 'i' && idx.length > 1) idx = idx.filter(i => i !== 1);
+    if (!idx.length) return -1;
+    const modded = idx.filter(i => L[i].m);
+    if (modded.length) return modded[modded.length - 1];
+    if (idx.length === 1) return idx[0];
+    if (idx.length >= 3) return idx[1];
+    const hasFinal = idx[1] < L.length - 1;
+    return hasFinal ? idx[1] : idx[0];
+  }
+
+  function render() {
+    const p = W.tone ? tonePos(W.L) : -1;
+    return W.L.map((l, i) => {
+      let c = glyph(l);
+      if (i === p) c = (c + TONES[W.tone]).normalize('NFC');
+      return c;
+    }).join('');
+  }
+
+  // Xử lý một phím chữ theo quy tắc Telex
+  function feed(key) {
+    const k = key.toLowerCase(), up = key !== k, L = W.L;
+    const push = (b, m = '') => L.push({b, m, u: up});
+    if (W.locked) { push(k); return; }
+    const last = L[L.length - 1];
+
+    // dấu thanh
+    if ((k in TK || k === 'z') && L.some(isV)) {
+      if (k === 'z') { if (W.tone) W.tone = 0; else push(k); return; }
+      if (W.tone === TK[k]) { W.tone = 0; W.locked = true; push(k); return; }
+      W.tone = TK[k]; return;
+    }
+    // dd -> đ
+    if (k === 'd' && last && last.b === 'd') {
+      if (last.m === 's') { last.m = ''; W.locked = true; push('d'); return; }
+      if (!last.m) { last.m = 's'; return; }
+    }
+    // aa ee oo -> â ê ô
+    if ('aeo'.includes(k) && last && last.b === k) {
+      if (last.m === 'c') { last.m = ''; W.locked = true; push(k); return; }
+      if (!last.m) { last.m = 'c'; return; }
+    }
+    // w -> ă ơ ư (và uo -> ươ)
+    if (k === 'w') {
+      if (last && last.w) { last.b = 'w'; last.m = ''; last.w = false; W.locked = true; return; }
+      const n = L.length;
+      for (let i = n - 2; i >= 0; i--) {
+        if (L[i].b === 'u' && L[i + 1].b === 'o' && !(i === 1 && L[0].b === 'q')) {
+          if (L[i].m === 'h' && L[i + 1].m === 'h') { L[i].m = ''; L[i + 1].m = ''; W.locked = true; push('w'); }
+          else { L[i].m = 'h'; L[i + 1].m = 'h'; }
+          return;
+        }
+      }
+      for (let i = n - 1; i >= 0; i--) {
+        const b = L[i].b;
+        if (b === 'a' || b === 'o' || b === 'u') {
+          let t = i;
+          if (b === 'a' && i > 0 && L[i - 1].b === 'u' && !(i - 1 === 1 && L[0].b === 'q')) t = i - 1;
+          const m = L[t].b === 'a' ? 'b' : 'h';
+          if (L[t].m === m) { L[t].m = ''; W.locked = true; push('w'); }
+          else L[t].m = m;
+          return;
+        }
+      }
+      L.push({b:'u', m:'h', u:up, w:true});
+      return;
+    }
+    push(k);
+  }
+
+  function redraw() {
+    const s = render();
+    ta.setRangeText(s, start, start + prevLen, 'end');
+    prevLen = s.length;
+  }
+
+  function insert(text) {
+    ta.setRangeText(text, ta.selectionStart, ta.selectionEnd, 'end');
+    reset();
+  }
+
+  function type(key) {
+    if (!vn || !/^[a-zA-Z]$/.test(key)) { insert(key); return; }
+    if (ta.selectionStart !== ta.selectionEnd) {
+      ta.setRangeText('', ta.selectionStart, ta.selectionEnd, 'end');
+      reset();
+    }
+    if (start < 0 || ta.selectionStart !== start + prevLen) { reset(); start = ta.selectionStart; }
+    feed(key);
+    redraw();
+  }
+
+  function back() {
+    if (ta.selectionStart !== ta.selectionEnd) {
+      ta.setRangeText('', ta.selectionStart, ta.selectionEnd, 'end');
+      reset(); return;
+    }
+    if (start >= 0 && ta.selectionStart === start + prevLen && W.L.length) {
+      W.L.pop();
+      if (!W.L.some(isV)) W.tone = 0;
+      redraw();
+      if (!W.L.length) reset();
+      return;
+    }
+    reset();
+    const p = ta.selectionStart;
+    if (p > 0) ta.setRangeText('', p - 1, p, 'end');
+  }
+
+  // ----- Bàn phím ảo -----
+  const rows = [
+    ['1','2','3','4','5','6','7','8','9','0'],
+    ['q','w','e','r','t','y','u','i','o','p'],
+    ['a','s','d','f','g','h','j','k','l'],
+    ['shift','z','x','c','v','b','n','m','back'],
+    ['vn',',','space','.','?','enter']
+  ];
+  const LABELS = {shift:'Shift', back:'Xóa lùi', space:'Dấu cách', enter:'Xuống dòng', vn:'Bật tắt gõ tiếng Việt'};
+  const kb = document.getElementById('kb');
+  const btns = [];
+  rows.forEach((r, ri) => {
+    const d = document.createElement('div');
+    d.className = 'row' + (ri === 2 ? ' pad' : '');
+    r.forEach(k => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.k = k;
+      b.className = 'key' + (k.length > 1 ? ' fn ' + k : '');
+      if (LABELS[k]) b.setAttribute('aria-label', LABELS[k]);
+      d.appendChild(b); btns.push(b);
+    });
+    kb.appendChild(d);
+  });
+
+  const charOf = k => {
+    if (/^[a-z]$/.test(k)) return shift ? k.toUpperCase() : k;
+    if (shift && SHIFT_NUM[k]) return SHIFT_NUM[k];
+    return k;
+  };
+
+  function paint() {
+    btns.forEach(b => {
+      const k = b.dataset.k;
+      if (k === 'shift') { b.textContent = '⇧'; b.classList.toggle('on', shift > 0); b.classList.toggle('caps', shift === 2); }
+      else if (k === 'back') b.textContent = '⌫';
+      else if (k === 'space') b.textContent = '';
+      else if (k === 'enter') b.textContent = '↵';
+      else if (k === 'vn') { b.textContent = vn ? 'VN' : 'EN'; b.classList.toggle('on', vn); }
+      else b.textContent = charOf(k);
+    });
+    document.getElementById('status').textContent = vn ? 'Đang gõ: Tiếng Việt (Telex)' : 'Đang gõ: Tiếng Anh';
+  }
+  paint();
+
+  kb.addEventListener('pointerdown', e => e.preventDefault());
+  kb.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    const k = b.dataset.k;
+    if (k === 'shift') { shift = (shift + 1) % 3; paint(); return; }
+    if (k === 'vn') { vn = !vn; reset(); paint(); ta.focus({preventScroll:true}); return; }
+    if (k === 'back') back();
+    else if (k === 'enter') insert('\n');
+    else if (k === 'space') insert(' ');
+    else type(charOf(k));
+    if (shift === 1) { shift = 0; paint(); }
+    ta.focus({preventScroll:true});
+  });
+
+  // Bàn phím vật lý đi qua cùng bộ gõ
+  ta.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (e.key === 'Backspace') { e.preventDefault(); back(); }
+    else if (vn && /^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); type(e.key); }
+    else if (e.key.length === 1 || e.key === 'Enter') reset();
+  });
+
+  document.getElementById('clear').addEventListener('click', () => { ta.value = ''; reset(); ta.focus(); });
+  document.getElementById('copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(ta.value); }
+    catch { ta.select(); document.execCommand('copy'); }
+  });
+})();
+</script>
+</body>
+</html>

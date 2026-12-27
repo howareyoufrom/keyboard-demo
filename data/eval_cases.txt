@@ -1,0 +1,15 @@
+# Bộ chuỗi Telex sạch dùng cho evaluate_comparison.py (mỗi dòng một chuỗi,
+# dòng bắt đầu bằng # là chú thích). Các chuỗi dùng một dấu cách giữa các âm
+# tiết; chỉ số được tính trên chính chuỗi Telex sạch này.
+xin chaof
+tooi yeeu vieetj nam
+banf phims tichs howpj
+nguwowif dungf run tay
+chamj lawpj vaf chamj leechj
+booj gox telex
+giair max xacs suaats
+hoom nay trowif ddepj quas
+mootj hai ba boons nawm
+chaof thuws bayr
+camr own banj nhieeuf
+ddeef nghij cuar tooi
